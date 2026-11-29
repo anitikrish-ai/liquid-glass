@@ -7,7 +7,6 @@ out vec4 fragColor;
 uniform sampler2D u_backdrop;
 uniform sampler2D u_blurredBackdrop;
 
-// Material Uniforms
 uniform float u_refractiveIndex;
 uniform float u_dispersion;
 uniform float u_roughness;
@@ -25,8 +24,8 @@ uniform float u_rimIllumination;
 
 uniform vec4  u_tintColor;
 uniform vec4  u_rimColor;
-uniform vec4  u_pointer; // x, y, pressure, waveEnergy
-uniform vec4  u_flags;   // time, darkMode, highContrast, reducedMotion
+uniform vec4  u_pointer;
+uniform vec4  u_flags;
 
 float sdSquircle(vec2 p, vec2 halfSize, float r, float power) {
     vec2 q = abs(p) - halfSize + vec2(r);
@@ -45,22 +44,29 @@ float evaluateGlassHeight(vec2 p) {
     float bevel = max(u_bevelWidth, 1.0);
     if (edgeDist >= bevel) return u_thickness;
     float t = clamp(edgeDist / bevel, 0.0, 1.0);
-    return u_thickness * sqrt(max(0.0, 1.0 - pow(1.0 - t, 2.0)));
+    float invT = 1.0 - t;
+    return u_thickness * sqrt(max(0.0, 1.0 - invT * invT));
 }
 
 vec3 snellRefract(vec3 incident, vec3 normal, float eta) {
     float cosI = -dot(normal, incident);
     float sin2T = eta * eta * (1.0 - cosI * cosI);
-    if (sin2T > 1.0) {
-        return reflect(incident, normal);
-    }
-    float cosT = sqrt(1.0 - sin2T);
-    return normalize(incident * eta + normal * (eta * cosI - cosT));
+    float tir = step(1.0, sin2T);
+    float cosT = sqrt(max(0.0, 1.0 - sin2T));
+    vec3 refracted = normalize(incident * eta + normal * (eta * cosI - cosT));
+    vec3 reflected = reflect(incident, normal);
+    return mix(refracted, reflected, tir);
 }
 
 void main() {
     vec2 halfSize = u_elementSize * 0.5;
     vec2 pCenter = (v_uv * u_elementSize) - halfSize;
+
+    // Fast bounding box rejection
+    if (abs(pCenter.x) > halfSize.x + 1.5 || abs(pCenter.y) > halfSize.y + 1.5) {
+        discard;
+    }
+
     float r = min(u_cornerRadius, min(halfSize.x, halfSize.y));
     float dist = sdSquircle(pCenter, halfSize, r, u_curvaturePower);
 
@@ -69,17 +75,28 @@ void main() {
         discard;
     }
 
-    // Analytic heightfield normal
-    float eps = 0.75;
-    float hC = evaluateGlassHeight(pCenter);
-    float hR = evaluateGlassHeight(pCenter + vec2(eps, 0.0));
-    float hU = evaluateGlassHeight(pCenter + vec2(0.0, eps));
+    float edgeDist = -dist;
+    float bevel = max(u_bevelWidth, 1.0);
 
-    vec3 normal = normalize(vec3(-(hR - hC) / eps, -(hU - hC) / eps, 1.0));
+    vec3 normal = vec3(0.0, 0.0, 1.0);
+    float hC = u_thickness;
+
+    // Flat interior optimization
+    if (edgeDist < bevel) {
+        float t = clamp(edgeDist / bevel, 0.0, 1.0);
+        float invT = 1.0 - t;
+        hC = u_thickness * sqrt(max(0.0, 1.0 - invT * invT));
+
+        float eps = 0.5;
+        float hR = evaluateGlassHeight(pCenter + vec2(eps, 0.0));
+        float hU = evaluateGlassHeight(pCenter + vec2(0.0, eps));
+        vec2 grad = vec2((hR - hC) / eps, (hU - hC) / eps);
+        normal = normalize(vec3(-grad.x, -grad.y, 1.0));
+    }
+
     vec3 viewDir = vec3(0.0, 0.0, 1.0);
     vec3 incident = -viewDir;
 
-    // Cauchy dispersion wavelengths
     float baseN = u_refractiveIndex;
     float disp = u_dispersion;
     float etaR = 1.0 / (baseN - disp * 0.8);
@@ -104,36 +121,28 @@ void main() {
     vec3 transmitted = mix(clearBackdrop, blurredBackdrop, u_roughness);
     vec3 tinted = mix(transmitted, transmitted * u_tintColor.rgb, u_tintColor.a);
 
-    // Fresnel
     float cosTheta = max(0.0, dot(normal, viewDir));
-    float fresnel = u_fresnelF0 + (1.0 - u_fresnelF0) * pow(1.0 - cosTheta, 5.0);
+    float x = 1.0 - cosTheta;
+    float x2 = x * x;
+    float fresnel = u_fresnelF0 + (1.0 - u_fresnelF0) * (x2 * x2 * x);
 
-    // Specular Highlight
     vec3 lightPos = vec3((u_pointer.x - halfSize.x) / u_elementSize.x, (halfSize.y - u_pointer.y) / u_elementSize.y, 0.85);
     vec3 lightDir = normalize(lightPos - vec3(pCenter / u_elementSize, 0.0));
     vec3 halfVec = normalize(lightDir + viewDir);
 
     float nDotH = max(0.0, dot(normal, halfVec));
-    float alpha = max(0.05, u_roughness * 0.5);
+    float alpha = max(0.04, u_roughness * 0.5);
     float denom = nDotH * nDotH * (alpha * alpha - 1.0) + 1.0;
-    float specular = (alpha * alpha / (3.14159265 * denom * denom)) * u_specularIntensity;
+    float specular = (alpha * alpha / (3.14159265 * denom * denom + 1e-5)) * u_specularIntensity;
 
-    // Rim lighting
-    float edgeProximity = smoothstep(u_bevelWidth, 0.0, -dist);
-    float rimFactor = pow(1.0 - cosTheta, 3.0) * edgeProximity * u_rimIllumination;
+    float edgeProximity = smoothstep(bevel, 0.0, edgeDist);
+    float rimFactor = (x2 * x) * edgeProximity * u_rimIllumination;
     vec3 rimGlow = u_rimColor.rgb * rimFactor;
 
-    if (u_flags.z > 0.5) {
-        rimGlow *= 1.5; // High contrast
-    }
+    if (u_flags.z > 0.5) rimGlow *= 1.5;
 
-    vec3 finalColor = mix(tinted, vec3(1.0), fresnel * 0.4);
-    finalColor += vec3(specular);
-    finalColor += rimGlow;
-
-    if (u_flags.y > 0.5) {
-        finalColor = mix(finalColor, finalColor * 0.75, 0.3); // Dark mode
-    }
+    vec3 finalColor = mix(tinted, vec3(1.0), fresnel * 0.4) + vec3(specular) + rimGlow;
+    if (u_flags.y > 0.5) finalColor = mix(finalColor, finalColor * 0.75, 0.3);
 
     fragColor = vec4(finalColor, edgeAA);
 }

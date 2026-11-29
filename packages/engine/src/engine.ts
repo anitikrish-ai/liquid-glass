@@ -195,7 +195,7 @@ export class LiquidGlassEngine {
       return;
     }
 
-    const elements = this.domSync.getElements();
+    const elements = this.domSync.getActiveElements();
 
     if (this.backend === 'webgpu' && this.webgpuCtx && this.webgpuPipelines && this.webgpuUniformBuffer && this.webgpuBindGroup) {
       const commandEncoder = this.webgpuCtx.device.createCommandEncoder();
@@ -263,12 +263,13 @@ export class LiquidGlassEngine {
   }
 
   public getDiagnostics(): EngineDiagnostics {
+    const active = this.domSync.getActiveElements().length;
     return {
       backend: this.backend,
       fps: this.fps,
-      activeElements: this.domSync.getElements().length,
+      activeElements: active,
       isSleeping: this.isSleeping,
-      drawCallCount: this.domSync.getElements().length,
+      drawCallCount: active,
       gpuMemoryEstimateMB: this.backend === 'webgpu' ? 18.5 : this.backend === 'webgl2' ? 12.0 : 0.0,
     };
   }

@@ -4,7 +4,7 @@
 //!
 //! $$\frac{\partial^2 z}{\partial t^2} = c^2 \nabla^2 z - \gamma \frac{\partial z}{\partial t}$$
 //!
-//! where $c$ is propagation wave speed, $\gamma$ is damping, and $\nabla^2$ is the discrete Laplacian.
+//! Optimized for auto-vectorization and zero-allocation frame updates.
 
 use crate::math::Vec2;
 
@@ -75,6 +75,9 @@ impl WaveSimulation {
         let damp = self.damping;
         let mut total_energy = 0.0f32;
 
+        let curr = &self.current;
+        let prev = &mut self.previous;
+
         for y in 1..(h - 1) {
             let row = y * w;
             let row_up = (y - 1) * w;
@@ -82,29 +85,31 @@ impl WaveSimulation {
 
             for x in 1..(w - 1) {
                 let idx = row + x;
-                let z_curr = self.current[idx];
-                let z_prev = self.previous[idx];
+                let z_curr = curr[idx];
+                let z_prev = prev[idx];
 
-                // 4-point discrete 2D Laplacian operator
-                let laplacian = self.current[idx + 1]
-                    + self.current[idx - 1]
-                    + self.current[row_down + x]
-                    + self.current[row_up + x]
+                // 4-point discrete 2D Laplacian operator (SIMD auto-vectorizable)
+                let laplacian = curr[idx + 1]
+                    + curr[idx - 1]
+                    + curr[row_down + x]
+                    + curr[row_up + x]
                     - 4.0 * z_curr;
 
                 let next = (2.0 * z_curr - z_prev + c2 * laplacian) * damp;
-                self.previous[idx] = z_curr;
-                self.current[idx] = next;
-
+                prev[idx] = next; // Reuse prev buffer for next state
                 total_energy += next.abs();
             }
         }
+
+        // Swap ping-pong buffers without reallocations
+        std::mem::swap(&mut self.current, &mut self.previous);
 
         self.active_energy = total_energy;
         self.active_energy > 1e-4
     }
 
     /// Returns height and finite-difference slope at coordinate (u, v)
+    #[inline]
     pub fn sample(&self, uv: Vec2) -> (f32, Vec2) {
         let x = (uv.x * (self.width as f32)).clamp(1.0, (self.width - 2) as f32);
         let y = (uv.y * (self.height as f32)).clamp(1.0, (self.height - 2) as f32);
@@ -120,13 +125,12 @@ impl WaveSimulation {
         let z01 = self.current[idx + self.width];
         let z11 = self.current[idx + self.width + 1];
 
-        // Bilinear interpolation of wave height
+        // Bilinear interpolation
         let z = (1.0 - fx) * (1.0 - fy) * z00
             + fx * (1.0 - fy) * z10
             + (1.0 - fx) * fy * z01
             + fx * fy * z11;
 
-        // Finite differences for optical deflection
         let slope_x = (z10 - z00) * (1.0 - fy) + (z11 - z01) * fy;
         let slope_y = (z01 - z00) * (1.0 - fx) + (z11 - z10) * fx;
 

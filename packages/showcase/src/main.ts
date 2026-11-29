@@ -63,26 +63,43 @@ fn distribution_ggx(n_dot_h: f32, roughness: f32) -> f32 {
     let a2 = a * a;
     let n_dot_h2 = n_dot_h * n_dot_h;
     let denom = n_dot_h2 * (a2 - 1.0) + 1.0;
-    return a2 / (3.14159265 * denom * denom);
+    return a2 / (3.14159265 * denom * denom + 1e-5);
 }
 
 @fragment
 fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     let half_size = uniforms.element_size.xy * 0.5;
     let p_center = (input.uv * uniforms.element_size.xy) - half_size;
+
+    // Fast bounding box rejection
+    if (abs(p_center.x) > half_size.x + 1.5 || abs(p_center.y) > half_size.y + 1.5) {
+        discard;
+    }
+
     let radius = min(uniforms.corner_radius, min(half_size.x, half_size.y));
     let dist = sd_squircle(p_center, half_size, radius, uniforms.curvature_power);
     let edge_aa = 1.0 - smoothstep(-0.75, 0.75, dist);
     if (edge_aa <= 0.001) { discard; }
 
-    let eps = 0.75;
-    let h_c = evaluate_glass_height(p_center);
-    let h_r = evaluate_glass_height(p_center + vec2<f32>(eps, 0.0));
-    let h_u = evaluate_glass_height(p_center + vec2<f32>(0.0, eps));
-    var grad_x = (h_r - h_c) / eps;
-    var grad_y = (h_u - h_c) / eps;
+    let edge_dist = -dist;
+    let bevel = max(uniforms.bevel_width, 1.0);
 
-    let normal = normalize(vec3<f32>(-grad_x, -grad_y, 1.0));
+    var normal = vec3<f32>(0.0, 0.0, 1.0);
+    var h_c = uniforms.thickness;
+
+    if (edge_dist < bevel) {
+        let t = clamp(edge_dist / bevel, 0.0, 1.0);
+        let inv_t = 1.0 - t;
+        h_c = uniforms.thickness * sqrt(max(0.0, 1.0 - inv_t * inv_t));
+
+        let eps = 0.5;
+        let h_r = evaluate_glass_height(p_center + vec2<f32>(eps, 0.0));
+        let h_u = evaluate_glass_height(p_center + vec2<f32>(0.0, eps));
+        let grad_x = (h_r - h_c) / eps;
+        let grad_y = (h_u - h_c) / eps;
+        normal = normalize(vec3<f32>(-grad_x, -grad_y, 1.0));
+    }
+
     let view_dir = vec3<f32>(0.0, 0.0, 1.0);
     let incident = -view_dir;
 
@@ -111,9 +128,11 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     let tinted_light = mix(transmitted_light, transmitted_light * uniforms.tint_color.rgb, uniforms.tint_color.a);
 
     let cos_theta = max(0.0, dot(normal, view_dir));
-    let fresnel = uniforms.fresnel_f0 + (1.0 - uniforms.fresnel_f0) * pow(1.0 - cos_theta, 5.0);
+    let x = 1.0 - cos_theta;
+    let x2 = x * x;
+    let fresnel = uniforms.fresnel_f0 + (1.0 - uniforms.fresnel_f0) * (x2 * x2 * x);
 
-    var light_pos = vec3<f32>(
+    let light_pos = vec3<f32>(
         (uniforms.pointer_info.x - half_size.x) * uniforms.element_size.z,
         (half_size.y - uniforms.pointer_info.y) * uniforms.element_size.w,
         0.85
@@ -122,10 +141,10 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     let half_vec = normalize(light_dir + view_dir);
 
     let n_dot_h = max(0.0, dot(normal, half_vec));
-    let specular = distribution_ggx(n_dot_h, max(0.05, uniforms.roughness * 0.5)) * uniforms.specular_intensity;
+    let specular = distribution_ggx(n_dot_h, max(0.04, uniforms.roughness * 0.5)) * uniforms.specular_intensity;
 
-    let edge_proximity = smoothstep(uniforms.bevel_width, 0.0, -dist);
-    let rim_factor = pow(1.0 - cos_theta, 3.0) * edge_proximity * uniforms.rim_illumination;
+    let edge_proximity = smoothstep(bevel, 0.0, edge_dist);
+    let rim_factor = (x2 * x) * edge_proximity * uniforms.rim_illumination;
     let rim_glow = uniforms.rim_color.rgb * rim_factor;
 
     var final_color = mix(tinted_light, vec3<f32>(1.0), fresnel * 0.4);
@@ -225,17 +244,35 @@ vec3 snellRefract(vec3 incident, vec3 normal, float eta) {
 void main() {
     vec2 halfSize = u_elementSize * 0.5;
     vec2 pCenter = (v_uv * u_elementSize) - halfSize;
+
+    // Fast bounding box rejection
+    if (abs(pCenter.x) > halfSize.x + 1.5 || abs(pCenter.y) > halfSize.y + 1.5) {
+        discard;
+    }
+
     float r = min(u_cornerRadius, min(halfSize.x, halfSize.y));
     float dist = sdSquircle(pCenter, halfSize, r, u_curvaturePower);
     float edgeAA = 1.0 - smoothstep(-0.75, 0.75, dist);
     if (edgeAA <= 0.001) discard;
 
-    float eps = 0.75;
-    float hC = evaluateGlassHeight(pCenter);
-    float hR = evaluateGlassHeight(pCenter + vec2(eps, 0.0));
-    float hU = evaluateGlassHeight(pCenter + vec2(0.0, eps));
+    float edgeDist = -dist;
+    float bevel = max(u_bevelWidth, 1.0);
 
-    vec3 normal = normalize(vec3(-(hR - hC) / eps, -(hU - hC) / eps, 1.0));
+    vec3 normal = vec3(0.0, 0.0, 1.0);
+    float hC = u_thickness;
+
+    if (edgeDist < bevel) {
+        float t = clamp(edgeDist / bevel, 0.0, 1.0);
+        float invT = 1.0 - t;
+        hC = u_thickness * sqrt(max(0.0, 1.0 - invT * invT));
+
+        float eps = 0.5;
+        float hR = evaluateGlassHeight(pCenter + vec2(eps, 0.0));
+        float hU = evaluateGlassHeight(pCenter + vec2(0.0, eps));
+        vec2 grad = vec2((hR - hC) / eps, (hU - hC) / eps);
+        normal = normalize(vec3(-grad.x, -grad.y, 1.0));
+    }
+
     vec3 viewDir = vec3(0.0, 0.0, 1.0);
     vec3 incident = -viewDir;
 
