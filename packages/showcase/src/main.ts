@@ -113,7 +113,8 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     let refract_g = refract_snell(incident, normal, eta_g);
     let refract_b = refract_snell(incident, normal, eta_b);
 
-    let depth_factor = (h_c / max(uniforms.element_size.x, uniforms.element_size.y)) * 0.45;
+    // Scale offset by element size relative to viewport
+    let depth_factor = (h_c / max(uniforms.element_size.x, uniforms.element_size.y)) * 0.6;
     let uv_offset_r = refract_r.xy * depth_factor;
     let uv_offset_g = refract_g.xy * depth_factor;
     let uv_offset_b = refract_b.xy * depth_factor;
@@ -123,9 +124,19 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     let sample_b = textureSample(backdrop_texture, backdrop_sampler, input.uv + uv_offset_b).b;
     let clear_backdrop = vec3<f32>(sample_r, sample_g, sample_b);
     let blurred_backdrop = textureSample(blurred_backdrop_texture, backdrop_sampler, input.uv + uv_offset_g).rgb;
+    var transmitted_light = mix(clear_backdrop, blurred_backdrop, uniforms.roughness * 0.7);
 
-    let transmitted_light = mix(clear_backdrop, blurred_backdrop, uniforms.roughness);
-    let tinted_light = mix(transmitted_light, transmitted_light * uniforms.tint_color.rgb, uniforms.tint_color.a);
+    // Luminous fallback when backdrop is too dark
+    let luma = dot(transmitted_light, vec3<f32>(0.299, 0.587, 0.114));
+    if (luma < 0.08) {
+        if (uniforms.time_and_flags.y > 0.5) {
+            transmitted_light = vec3<f32>(0.15, 0.17, 0.22);
+        } else {
+            transmitted_light = vec3<f32>(0.90, 0.93, 0.98);
+        }
+    }
+
+    let tinted_light = mix(transmitted_light, uniforms.tint_color.rgb, uniforms.tint_color.a * 0.6);
 
     let cos_theta = max(0.0, dot(normal, view_dir));
     let x = 1.0 - cos_theta;
@@ -147,15 +158,30 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     let rim_factor = (x2 * x) * edge_proximity * uniforms.rim_illumination;
     let rim_glow = uniforms.rim_color.rgb * rim_factor;
 
-    var final_color = mix(tinted_light, vec3<f32>(1.0), fresnel * 0.4);
-    final_color += vec3<f32>(specular);
+    // Compose final color: transmitted + fresnel white + specular + rim
+    var final_color = mix(tinted_light, vec3<f32>(1.0), fresnel * 0.35);
+    final_color += vec3<f32>(specular * 0.9);
     final_color += rim_glow;
 
     if (uniforms.time_and_flags.y > 0.5) {
-        final_color = mix(final_color, final_color * 0.75, 0.3);
+        final_color = mix(final_color, final_color * 0.78, 0.25);
     }
 
-    return vec4<f32>(final_color, edge_aa);
+    if (uniforms.time_and_flags.z > 0.5) {
+        final_color += rim_glow * 0.4;
+    }
+
+    // Glass alpha: enough to show refraction, not so much it becomes an opaque panel
+    // Interior: driven by tint + slight Fresnel
+    // Edge: rim glow pushes it brighter
+    var glass_alpha = uniforms.tint_color.a * 0.8 + fresnel * 0.55 + rim_factor * 1.1;
+    if (uniforms.time_and_flags.y > 0.5) {
+        glass_alpha = clamp(glass_alpha, 0.22, 0.82);
+    } else {
+        glass_alpha = clamp(glass_alpha, 0.12, 0.70);
+    }
+
+    return vec4<f32>(final_color, edge_aa * glass_alpha);
 }
 `;
 
@@ -245,7 +271,6 @@ void main() {
     vec2 halfSize = u_elementSize * 0.5;
     vec2 pCenter = (v_uv * u_elementSize) - halfSize;
 
-    // Fast bounding box rejection
     if (abs(pCenter.x) > halfSize.x + 1.5 || abs(pCenter.y) > halfSize.y + 1.5) {
         discard;
     }
@@ -286,7 +311,7 @@ void main() {
     vec3 refractG = snellRefract(incident, normal, etaG);
     vec3 refractB = snellRefract(incident, normal, etaB);
 
-    float depthFactor = (hC / max(u_elementSize.x, u_elementSize.y)) * 0.45;
+    float depthFactor = (hC / max(u_elementSize.x, u_elementSize.y)) * 0.6;
     vec2 uvR = v_uv + refractR.xy * depthFactor;
     vec2 uvG = v_uv + refractG.xy * depthFactor;
     vec2 uvB = v_uv + refractB.xy * depthFactor;
@@ -297,41 +322,156 @@ void main() {
     vec3 clearBackdrop = vec3(sampleR, sampleG, sampleB);
     vec3 blurredBackdrop = texture(u_blurredBackdrop, uvG).rgb;
 
-    vec3 transmitted = mix(clearBackdrop, blurredBackdrop, u_roughness);
-    vec3 tinted = mix(transmitted, transmitted * u_tintColor.rgb, u_tintColor.a);
+    vec3 transmitted = mix(clearBackdrop, blurredBackdrop, u_roughness * 0.7);
+
+    float luma = dot(transmitted, vec3(0.299, 0.587, 0.114));
+    if (luma < 0.08) {
+        if (u_flags.y > 0.5) {
+            transmitted = vec3(0.15, 0.17, 0.22);
+        } else {
+            transmitted = vec3(0.90, 0.93, 0.98);
+        }
+    }
+
+    vec3 tinted = mix(transmitted, u_tintColor.rgb, u_tintColor.a * 0.6);
 
     float cosTheta = max(0.0, dot(normal, viewDir));
-    float fresnel = u_fresnelF0 + (1.0 - u_fresnelF0) * pow(1.0 - cosTheta, 5.0);
+    float x = 1.0 - cosTheta;
+    float x2 = x * x;
+    float fresnel = u_fresnelF0 + (1.0 - u_fresnelF0) * (x2 * x2 * x);
 
     vec3 lightPos = vec3((u_pointer.x - halfSize.x) / u_elementSize.x, (halfSize.y - u_pointer.y) / u_elementSize.y, 0.85);
     vec3 lightDir = normalize(lightPos - vec3(pCenter / u_elementSize, 0.0));
     vec3 halfVec = normalize(lightDir + viewDir);
 
     float nDotH = max(0.0, dot(normal, halfVec));
-    float alpha = max(0.05, u_roughness * 0.5);
+    float alpha = max(0.04, u_roughness * 0.5);
     float denom = nDotH * nDotH * (alpha * alpha - 1.0) + 1.0;
-    float specular = (alpha * alpha / (3.14159265 * denom * denom)) * u_specularIntensity;
+    float specular = (alpha * alpha / (3.14159265 * denom * denom + 1e-5)) * u_specularIntensity * 0.9;
 
     float edgeProximity = smoothstep(u_bevelWidth, 0.0, -dist);
-    float rimFactor = pow(1.0 - cosTheta, 3.0) * edgeProximity * u_rimIllumination;
+    float rimFactor = (x2 * x) * edgeProximity * u_rimIllumination;
     vec3 rimGlow = u_rimColor.rgb * rimFactor;
 
-    if (u_flags.z > 0.5) rimGlow *= 1.5;
+    if (u_flags.z > 0.5) rimGlow *= 1.4;
 
-    vec3 finalColor = mix(tinted, vec3(1.0), fresnel * 0.4) + vec3(specular) + rimGlow;
-    if (u_flags.y > 0.5) finalColor = mix(finalColor, finalColor * 0.75, 0.3);
+    vec3 finalColor = mix(tinted, vec3(1.0), fresnel * 0.35) + vec3(specular) + rimGlow;
+    if (u_flags.y > 0.5) finalColor = mix(finalColor, finalColor * 0.78, 0.25);
 
-    fragColor = vec4(finalColor, edgeAA);
+    float glassAlpha = u_tintColor.a * 0.8 + fresnel * 0.55 + rimFactor * 1.1;
+    if (u_flags.y > 0.5) {
+        glassAlpha = clamp(glassAlpha, 0.22, 0.82);
+    } else {
+        glassAlpha = clamp(glassAlpha, 0.12, 0.70);
+    }
+
+    fragColor = vec4(finalColor, edgeAA * glassAlpha);
 }
 `;
 
+// ─────────────────────────────────────────────────────────────────────────────
+// Background Canvas Renderer
+// Draws the animated orb background into a 2D canvas so the engine can
+// sample real pixel colours as the glass backdrop texture.
+// ─────────────────────────────────────────────────────────────────────────────
+function setupBackdropCanvas(): HTMLCanvasElement {
+  const backdropCanvas = document.createElement('canvas');
+  backdropCanvas.id = 'backdrop-render';
+  backdropCanvas.style.cssText = 'position:fixed;inset:0;width:100vw;height:100vh;pointer-events:none;z-index:0;opacity:0;';
+  document.body.prepend(backdropCanvas);
+
+  const ctx = backdropCanvas.getContext('2d')!;
+  let animT = 0;
+
+  const orbs = [
+    { x: 0.25, y: -0.05, r: 0.42, c0: '#5ac8fa', c1: '#0071e3', spd: 0.00028 },
+    { x: 0.80, y: 0.80,  r: 0.50, c0: '#34c759', c1: '#30b0c7', spd: 0.00022 },
+    { x: 0.55, y: 0.45,  r: 0.32, c0: '#ff9500', c1: '#ff2d55', spd: 0.00035 },
+  ];
+
+  function resize() {
+    backdropCanvas.width = window.innerWidth;
+    backdropCanvas.height = window.innerHeight;
+  }
+  resize();
+  window.addEventListener('resize', resize);
+
+  function drawFrame(ts: number) {
+    animT = ts;
+    const W = backdropCanvas.width;
+    const H = backdropCanvas.height;
+    const isDark = document.body.classList.contains('dark-theme');
+
+    // Background fill
+    ctx.fillStyle = isDark ? '#000000' : '#f2f4f8';
+    ctx.fillRect(0, 0, W, H);
+
+    // Draw animated orbs
+    for (const orb of orbs) {
+      const ox = (orb.x + Math.sin(animT * orb.spd * 1.1) * 0.08) * W;
+      const oy = (orb.y + Math.cos(animT * orb.spd * 0.9) * 0.07) * H;
+      const r = orb.r * Math.min(W, H);
+
+      const grad = ctx.createRadialGradient(ox, oy, 0, ox, oy, r);
+      grad.addColorStop(0, orb.c0 + 'cc');
+      grad.addColorStop(0.65, orb.c1 + '88');
+      grad.addColorStop(1, 'transparent');
+
+      ctx.globalAlpha = isDark ? 0.55 : 0.60;
+      ctx.beginPath();
+      ctx.arc(ox, oy, r, 0, Math.PI * 2);
+      ctx.fillStyle = grad;
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+
+    // Draw grid lines
+    ctx.strokeStyle = isDark ? 'rgba(255,255,255,0.055)' : 'rgba(0,0,0,0.045)';
+    ctx.lineWidth = 1;
+    const step = 40;
+    for (let gx = 0; gx < W; gx += step) {
+      ctx.beginPath(); ctx.moveTo(gx, 0); ctx.lineTo(gx, H); ctx.stroke();
+    }
+    for (let gy = 0; gy < H; gy += step) {
+      ctx.beginPath(); ctx.moveTo(0, gy); ctx.lineTo(W, gy); ctx.stroke();
+    }
+
+    // Large hero text (so glass refracts visible text)
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = isDark ? 'rgba(245,245,247,0.70)' : 'rgba(29,29,31,0.70)';
+
+    const fontSize = Math.max(48, Math.min(W * 0.09, 110));
+    ctx.font = `700 ${fontSize}px -apple-system, "SF Pro Display", "Helvetica Neue", sans-serif`;
+    ctx.fillText('Native Liquid Glass', W * 0.5, H * 0.42);
+
+    ctx.font = `400 ${Math.round(fontSize * 0.28)}px -apple-system, "Helvetica Neue", sans-serif`;
+    ctx.fillStyle = isDark ? 'rgba(134,134,139,0.85)' : 'rgba(110,110,115,0.85)';
+    ctx.fillText('True Physical Refraction  \u00b7  Cauchy Dispersion  \u00b7  Squircle Curvature', W * 0.5, H * 0.42 + fontSize * 0.72);
+
+    requestAnimationFrame(drawFrame);
+  }
+
+  requestAnimationFrame(drawFrame);
+  return backdropCanvas;
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Main Init
+// ─────────────────────────────────────────────────────────────────────────────
 async function initShowcase() {
+  // Render the background into a hidden canvas for GPU sampling
+  const backdropCanvas = setupBackdropCanvas();
+
   const canvas = document.getElementById('glass-viewport') as HTMLCanvasElement;
   const engine = new LiquidGlassEngine(canvas, {
     glassWgsl: GLASS_WGSL,
     blurWgsl: BLUR_WGSL,
     webgl2Frag: WEBGL2_FRAG,
   });
+
+  // Wire the backdrop canvas BEFORE init so the GPU texture is populated from frame 1
+  engine.setBackdropSource(backdropCanvas);
 
   const activeBackend = await engine.init('webgpu');
   console.log(`[Showcase] Liquid Glass Engine active on: ${activeBackend.toUpperCase()}`);
@@ -357,6 +497,13 @@ async function initShowcase() {
   engine.register(btnSecondary, 'button');
   engine.register(diagnostics, 'toolbar');
   engine.register(themeToggle, 'button');
+
+  // Keep the engine alive while the background animates
+  function keepAlive() {
+    engine.markDirty();
+    requestAnimationFrame(keepAlive);
+  }
+  requestAnimationFrame(keepAlive);
 
   // Wire Material Controls
   const presetSelect = document.getElementById('preset-select') as HTMLSelectElement;
@@ -420,7 +567,7 @@ async function initShowcase() {
     isDarkMode = !isDarkMode;
     document.body.classList.toggle('dark-theme', isDarkMode);
     const icon = document.getElementById('theme-icon');
-    if (icon) icon.textContent = isDarkMode ? '☼' : '◐';
+    if (icon) icon.textContent = isDarkMode ? '\u263C' : '\u25D0';
     engine.markDirty();
   });
 

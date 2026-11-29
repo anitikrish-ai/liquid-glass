@@ -7,8 +7,9 @@
   <link rel="stylesheet" href="./style.css" />
 </head>
 <body class="light-theme">
-  <!-- Dynamic background canvas for backdrop sampling -->
-  <div class="background-canvas" id="backdrop-art">
+
+  <!-- CSS animated background (always visible, behind everything) -->
+  <div class="background-canvas" id="backdrop-art" aria-hidden="true">
     <div class="mesh-orb orb-1"></div>
     <div class="mesh-orb orb-2"></div>
     <div class="mesh-orb orb-3"></div>
@@ -16,16 +17,17 @@
       <div class="optical-grid"></div>
       <div class="test-typography">
         <h1 class="hero-text">Native Liquid Glass</h1>
-        <p class="hero-subtext">True Physical Refraction · Cauchy Dispersion · Squircle Curvature</p>
+        <p class="hero-subtext">True Physical Refraction &middot; Cauchy Dispersion &middot; Squircle Curvature</p>
       </div>
     </div>
   </div>
 
-  <!-- Primary WebGPU / WebGL2 rendering surface -->
-  <canvas id="glass-viewport" class="glass-viewport"></canvas>
+  <!-- Primary WebGPU / WebGL2 rendering surface (z-index: 5, transparent) -->
+  <canvas id="glass-viewport" class="glass-viewport" aria-hidden="true"></canvas>
 
-  <!-- Interactive DOM Glass UI Overlay -->
+  <!-- Interactive DOM Glass UI Overlay (z-index: 10, above canvas) -->
   <main class="ui-overlay">
+
     <!-- Floating Navigation Bar -->
     <header class="glass-element glass-navbar" id="demo-navbar" data-preset="navbar">
       <div class="nav-brand">
@@ -40,12 +42,13 @@
       </nav>
       <div class="nav-actions">
         <button id="theme-toggle" class="glass-element glass-btn-icon" data-preset="button" title="Toggle Light/Dark Appearance">
-          <span id="theme-icon">◐</span>
+          <span id="theme-icon">&#9680;</span>
         </button>
       </div>
     </header>
 
     <div class="workspace-grid">
+
       <!-- Sidebar Control Panel -->
       <aside class="glass-element glass-sidebar" id="demo-sidebar" data-preset="sidebar">
         <div class="sidebar-header">
@@ -67,18 +70,18 @@
         </div>
 
         <div class="control-group">
-          <label>Refractive Index (n): <span id="val-refraction">1.52</span></label>
-          <input type="range" id="param-refraction" min="1.0" max="2.0" step="0.01" value="1.52" />
+          <label>Refractive Index (n): <span id="val-refraction">1.5</span></label>
+          <input type="range" id="param-refraction" min="1.0" max="2.0" step="0.01" value="1.5" />
         </div>
 
         <div class="control-group">
-          <label>Cauchy Dispersion: <span id="val-dispersion">0.018</span></label>
-          <input type="range" id="param-dispersion" min="0.00" max="0.05" step="0.002" value="0.018" />
+          <label>Cauchy Dispersion: <span id="val-dispersion">0.014</span></label>
+          <input type="range" id="param-dispersion" min="0.00" max="0.05" step="0.002" value="0.014" />
         </div>
 
         <div class="control-group">
-          <label>Roughness (Frosted): <span id="val-roughness">0.12</span></label>
-          <input type="range" id="param-roughness" min="0.00" max="1.00" step="0.02" value="0.12" />
+          <label>Roughness (Frosted): <span id="val-roughness">0.18</span></label>
+          <input type="range" id="param-roughness" min="0.00" max="1.00" step="0.02" value="0.18" />
         </div>
 
         <div class="control-group">
@@ -87,13 +90,13 @@
         </div>
 
         <div class="control-group">
-          <label>Squircle Power: <span id="val-curvature">4.0</span></label>
-          <input type="range" id="param-curvature" min="2.0" max="6.0" step="0.2" value="4.0" />
+          <label>Squircle Power: <span id="val-curvature">4</span></label>
+          <input type="range" id="param-curvature" min="2.0" max="6.0" step="0.2" value="4" />
         </div>
 
         <div class="control-group">
-          <label>Bevel Chamfer Width: <span id="val-bevel">14</span>px</label>
-          <input type="range" id="param-bevel" min="2" max="32" step="1" value="14" />
+          <label>Bevel Chamfer Width: <span id="val-bevel">10</span>px</label>
+          <input type="range" id="param-bevel" min="2" max="32" step="1" value="10" />
         </div>
 
         <div class="toggle-group">
@@ -110,22 +113,22 @@
 
       <!-- Center Showcase Content -->
       <section class="main-content">
+
         <!-- Floating Interactive Panel -->
         <article class="glass-element glass-hero-card" id="demo-hero-panel" data-preset="panel">
           <div class="card-inner">
             <div class="card-eyebrow">Optical Hardware Acceleration</div>
-            <h3>Continuous Curvature Lens & Refractive Dispersion</h3>
+            <h3>Continuous Curvature Lens &amp; Refractive Dispersion</h3>
             <p>
               Light rays are refracted via 3D vector Snell's Law across curved glass geometry.
               Wavelength dispersion separates Red, Green, and Blue spectra along the bevel perimeter,
               illuminating microfacet specular glints in real time.
             </p>
-
             <div class="card-actions">
               <button class="glass-element glass-action-btn" id="demo-btn-primary" data-preset="button">
                 Fluid Ripple Interaction
               </button>
-              <button class="glass-element glass-action-btn secondary" id="demo-btn-secondary" data-preset="button">
+              <button class="glass-element glass-action-btn" id="demo-btn-secondary" data-preset="button">
                 Clear Lens
               </button>
             </div>
@@ -151,6 +154,7 @@
             <span class="diag-val" id="diag-elements">6 Synced</span>
           </div>
         </div>
+
       </section>
     </div>
   </main>

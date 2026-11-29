@@ -101,7 +101,7 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     let half_size = uniforms.element_size.xy * 0.5;
     let p_center = (input.uv * uniforms.element_size.xy) - half_size;
 
-    // Fast bounding box rejection (cull pixels outside glass element footprint)
+    // Fast bounding box rejection
     if (abs(p_center.x) > half_size.x + 1.5 || abs(p_center.y) > half_size.y + 1.5) {
         discard;
     }
@@ -121,7 +121,7 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     var normal = vec3<f32>(0.0, 0.0, 1.0);
     var h_c = uniforms.thickness;
 
-    // Flat interior optimization: bypass gradient computation if deep inside the element
+    // Flat interior optimization
     if (edge_dist < bevel) {
         let t = clamp(edge_dist / bevel, 0.0, 1.0);
         let inv_t = 1.0 - t;
@@ -133,7 +133,6 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
         var grad_x = (h_r - h_c) / eps;
         var grad_y = (h_u - h_c) / eps;
 
-        // Perturb by fluid ripples if active and motion enabled
         if (uniforms.time_and_flags.w < 0.5 && uniforms.pointer_info.w > 0.001) {
             let wave_sample = textureSample(wave_texture, backdrop_sampler, input.uv);
             grad_x += (wave_sample.g - 0.5) * uniforms.pointer_info.w * 0.6;
@@ -170,12 +169,21 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
 
     // Frosted diffusion
     let blurred_backdrop = textureSample(blurred_backdrop_texture, backdrop_sampler, input.uv + uv_offset_g).rgb;
-    let transmitted_light = mix(clear_backdrop, blurred_backdrop, uniforms.roughness);
+    var transmitted_light = mix(clear_backdrop, blurred_backdrop, uniforms.roughness);
 
-    // Beer-Lambert volumetric absorption tint
-    let tinted_light = mix(transmitted_light, transmitted_light * uniforms.tint_color.rgb, uniforms.tint_color.a);
+    // Luminous glass substrate fallback if backdrop is uninitialized
+    let luma = dot(transmitted_light, vec3<f32>(0.299, 0.587, 0.114));
+    if (luma < 0.05) {
+        if (uniforms.time_and_flags.y > 0.5) {
+            transmitted_light = vec3<f32>(0.12, 0.14, 0.18);
+        } else {
+            transmitted_light = vec3<f32>(0.92, 0.95, 0.99);
+        }
+    }
 
-    // Fast Schlick Fresnel polynomial (x^5 via Horner/multiplications)
+    let tinted_light = mix(transmitted_light, uniforms.tint_color.rgb, uniforms.tint_color.a);
+
+    // Fast Schlick Fresnel polynomial
     let cos_theta = max(0.0, dot(normal, view_dir));
     let x = 1.0 - cos_theta;
     let x2 = x * x;
@@ -212,5 +220,13 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
         final_color += rim_glow * 0.5;
     }
 
-    return vec4<f32>(final_color, edge_aa);
+    // Glass translucency alpha: lets the underlying webpage remain visible through the glass
+    var glass_alpha = uniforms.tint_color.a * 1.5 + fresnel * 0.45 + rim_factor * 0.85;
+    if (uniforms.time_and_flags.y > 0.5) {
+        glass_alpha = clamp(glass_alpha * 1.3, 0.25, 0.88);
+    } else {
+        glass_alpha = clamp(glass_alpha * 0.85, 0.15, 0.75);
+    }
+
+    return vec4<f32>(final_color, edge_aa * glass_alpha);
 }

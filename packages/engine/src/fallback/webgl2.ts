@@ -127,8 +127,8 @@ export class WebGL2GlassRenderer {
   }
 
   public renderElement(
-    width: number,
-    height: number,
+    bounds: { x: number; y: number; width: number; height: number },
+    canvasHeight: number,
     preset: GlassPresetName,
     overrides?: GlassMaterialConfig,
     pointer?: { x: number; y: number; pressure: number; waveEnergy: number },
@@ -137,7 +137,11 @@ export class WebGL2GlassRenderer {
     const gl = this.gl;
     const mat = { ...MATERIAL_PRESETS[preset], ...overrides };
 
-    gl.viewport(0, 0, width, height);
+    const yBottom = Math.max(0, canvasHeight - bounds.y - bounds.height);
+    gl.enable(gl.SCISSOR_TEST);
+    gl.viewport(bounds.x, yBottom, bounds.width, bounds.height);
+    gl.scissor(bounds.x, yBottom, bounds.width, bounds.height);
+
     gl.useProgram(this.program);
     gl.bindVertexArray(this.quadVao);
 
@@ -156,7 +160,7 @@ export class WebGL2GlassRenderer {
     if (this.uniforms['u_roughness']) gl.uniform1f(this.uniforms['u_roughness'], mat.roughness ?? 0.12);
     if (this.uniforms['u_thickness']) gl.uniform1f(this.uniforms['u_thickness'], mat.thickness ?? 20.0);
 
-    if (this.uniforms['u_elementSize']) gl.uniform2f(this.uniforms['u_elementSize'], width, height);
+    if (this.uniforms['u_elementSize']) gl.uniform2f(this.uniforms['u_elementSize'], bounds.width, bounds.height);
     if (this.uniforms['u_cornerRadius']) gl.uniform1f(this.uniforms['u_cornerRadius'], mat.cornerRadius ?? 24.0);
     if (this.uniforms['u_bevelWidth']) gl.uniform1f(this.uniforms['u_bevelWidth'], mat.bevelWidth ?? 14.0);
     if (this.uniforms['u_curvaturePower']) gl.uniform1f(this.uniforms['u_curvaturePower'], mat.curvaturePower ?? 4.0);

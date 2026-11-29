@@ -62,7 +62,6 @@ void main() {
     vec2 halfSize = u_elementSize * 0.5;
     vec2 pCenter = (v_uv * u_elementSize) - halfSize;
 
-    // Fast bounding box rejection
     if (abs(pCenter.x) > halfSize.x + 1.5 || abs(pCenter.y) > halfSize.y + 1.5) {
         discard;
     }
@@ -81,7 +80,6 @@ void main() {
     vec3 normal = vec3(0.0, 0.0, 1.0);
     float hC = u_thickness;
 
-    // Flat interior optimization
     if (edgeDist < bevel) {
         float t = clamp(edgeDist / bevel, 0.0, 1.0);
         float invT = 1.0 - t;
@@ -119,7 +117,17 @@ void main() {
 
     vec3 blurredBackdrop = texture(u_blurredBackdrop, uvG).rgb;
     vec3 transmitted = mix(clearBackdrop, blurredBackdrop, u_roughness);
-    vec3 tinted = mix(transmitted, transmitted * u_tintColor.rgb, u_tintColor.a);
+
+    float luma = dot(transmitted, vec3(0.299, 0.587, 0.114));
+    if (luma < 0.05) {
+        if (u_flags.y > 0.5) {
+            transmitted = vec3(0.12, 0.14, 0.18);
+        } else {
+            transmitted = vec3(0.92, 0.95, 0.99);
+        }
+    }
+
+    vec3 tinted = mix(transmitted, u_tintColor.rgb, u_tintColor.a);
 
     float cosTheta = max(0.0, dot(normal, viewDir));
     float x = 1.0 - cosTheta;
@@ -144,5 +152,12 @@ void main() {
     vec3 finalColor = mix(tinted, vec3(1.0), fresnel * 0.4) + vec3(specular) + rimGlow;
     if (u_flags.y > 0.5) finalColor = mix(finalColor, finalColor * 0.75, 0.3);
 
-    fragColor = vec4(finalColor, edgeAA);
+    float glassAlpha = u_tintColor.a * 1.5 + fresnel * 0.45 + rimFactor * 0.85;
+    if (u_flags.y > 0.5) {
+        glassAlpha = clamp(glassAlpha * 1.3, 0.25, 0.88);
+    } else {
+        glassAlpha = clamp(glassAlpha * 0.85, 0.15, 0.75);
+    }
+
+    fragColor = vec4(finalColor, edgeAA * glassAlpha);
 }

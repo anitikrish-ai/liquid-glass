@@ -41,6 +41,11 @@ export class LiquidGlassEngine {
   private fps = 60;
   private dpr = 1;
 
+  // Backdrop source: an external canvas (2D) whose pixels feed the GPU backdrop texture
+  private backdropSourceCanvas: HTMLCanvasElement | null = null;
+  private backdropCapture2d: CanvasRenderingContext2D | null = null;
+  private captureCanvas: HTMLCanvasElement | null = null;
+
   private glassWgsl: string;
   private blurWgsl: string;
   private webgl2Frag: string;
@@ -58,6 +63,18 @@ export class LiquidGlassEngine {
 
     this.domSync = new DomSynchronizer(() => this.markDirty());
     this.a11y = new A11yTracker(() => this.markDirty());
+  }
+
+  /**
+   * Provide an external canvas that will be sampled every render frame as the
+   * backdrop for glass refraction. The canvas must be the same pixel dimensions
+   * as the glass viewport canvas (or will be scaled). Call this BEFORE init().
+   */
+  public setBackdropSource(sourceCanvas: HTMLCanvasElement) {
+    this.backdropSourceCanvas = sourceCanvas;
+    // Create an internal scratch canvas for reading pixels
+    this.captureCanvas = document.createElement('canvas');
+    this.backdropCapture2d = this.captureCanvas.getContext('2d', { willReadFrequently: true });
   }
 
   public async init(preferredBackend: EngineBackend = 'webgpu'): Promise<EngineBackend> {
@@ -129,7 +146,7 @@ export class LiquidGlassEngine {
       );
     } else {
       // Pointer listener for WebGPU / WebGL2
-      const tracker = new PointerTracker(target, (u, v, strength) => {
+      const tracker = new PointerTracker(target, (_u, _v, _strength) => {
         this.markDirty();
       });
       this.pointerTrackers.set(desc.id, tracker);
@@ -168,6 +185,76 @@ export class LiquidGlassEngine {
     this.rafId = requestAnimationFrame(tick);
   }
 
+  /**
+   * Capture the backdrop canvas pixels and upload to the GPU texture.
+   * This is called each render frame when a backdrop source is set.
+   */
+  private uploadBackdropToGpu() {
+    if (!this.backdropSourceCanvas || !this.captureCanvas || !this.backdropCapture2d) return;
+    if (!this.webgpuCtx || !this.webgpuTextures) return;
+
+    const tw = this.webgpuTextures.width;
+    const th = this.webgpuTextures.height;
+
+    // Size the capture canvas to match GPU texture if needed
+    if (this.captureCanvas.width !== tw || this.captureCanvas.height !== th) {
+      this.captureCanvas.width = tw;
+      this.captureCanvas.height = th;
+    }
+
+    // Draw the source canvas scaled into the capture canvas
+    this.backdropCapture2d.drawImage(this.backdropSourceCanvas, 0, 0, tw, th);
+    const imageData = this.backdropCapture2d.getImageData(0, 0, tw, th);
+
+    this.webgpuCtx.device.queue.writeTexture(
+      { texture: this.webgpuTextures.backdropTexture },
+      imageData.data,
+      { bytesPerRow: tw * 4 },
+      [tw, th]
+    );
+
+    // Also write a half-res blurred version for the frosted glass backdrop
+    const hw = this.webgpuTextures.blurredBackdropTexture.width;
+    const hh = this.webgpuTextures.blurredBackdropTexture.height;
+
+    // Reuse captureCanvas at half size for the blurred read
+    // Simple 2x2 box downsample from the full capture
+    const blurData = new Uint8Array(hw * hh * 4);
+    const src = imageData.data;
+    const scaleX = tw / hw;
+    const scaleY = th / hh;
+
+    for (let y = 0; y < hh; y++) {
+      for (let x = 0; x < hw; x++) {
+        const sx = Math.floor(x * scaleX);
+        const sy = Math.floor(y * scaleY);
+        // Sample a 2x2 neighborhood in the source
+        let r = 0, g = 0, b = 0, a = 0, count = 0;
+        for (let dy = 0; dy < 2; dy++) {
+          for (let dx = 0; dx < 2; dx++) {
+            const nx = Math.min(sx + dx, tw - 1);
+            const ny = Math.min(sy + dy, th - 1);
+            const si = (ny * tw + nx) * 4;
+            r += src[si]; g += src[si+1]; b += src[si+2]; a += src[si+3];
+            count++;
+          }
+        }
+        const di = (y * hw + x) * 4;
+        blurData[di]   = r / count;
+        blurData[di+1] = g / count;
+        blurData[di+2] = b / count;
+        blurData[di+3] = a / count;
+      }
+    }
+
+    this.webgpuCtx.device.queue.writeTexture(
+      { texture: this.webgpuTextures.blurredBackdropTexture },
+      blurData,
+      { bytesPerRow: hw * 4 },
+      [hw, hh]
+    );
+  }
+
   private render(nowMs: number) {
     const dt = (nowMs - this.lastTime) / 1000;
     this.lastTime = nowMs;
@@ -198,6 +285,11 @@ export class LiquidGlassEngine {
     const elements = this.domSync.getActiveElements();
 
     if (this.backend === 'webgpu' && this.webgpuCtx && this.webgpuPipelines && this.webgpuUniformBuffer && this.webgpuBindGroup) {
+      // Upload real backdrop pixels every frame if a source is connected
+      if (this.backdropSourceCanvas) {
+        this.uploadBackdropToGpu();
+      }
+
       const commandEncoder = this.webgpuCtx.device.createCommandEncoder();
       const currentTextureView = this.webgpuCtx.context.getCurrentTexture().createView();
 
@@ -215,6 +307,12 @@ export class LiquidGlassEngine {
       renderPass.setPipeline(this.webgpuPipelines.glassPipeline);
 
       for (const elem of elements) {
+        const x = Math.max(0, Math.round(elem.bounds.left * this.dpr));
+        const y = Math.max(0, Math.round(elem.bounds.top * this.dpr));
+        const w = Math.max(1, Math.min(this.canvas.width - x, Math.round(elem.bounds.width * this.dpr)));
+        const h = Math.max(1, Math.min(this.canvas.height - y, Math.round(elem.bounds.height * this.dpr)));
+        if (w <= 1 || h <= 1) continue;
+
         const tracker = this.pointerTrackers.get(elem.id);
         const pState = tracker?.state || { x: elem.bounds.width * 0.5, y: elem.bounds.height * 0.5, pressure: 0, waveEnergy: 0 };
 
@@ -232,19 +330,27 @@ export class LiquidGlassEngine {
         );
 
         this.webgpuCtx.device.queue.writeBuffer(this.webgpuUniformBuffer, 0, uniformsData);
+        renderPass.setViewport(x, y, w, h, 0, 1);
+        renderPass.setScissorRect(x, y, w, h);
         renderPass.setBindGroup(0, this.webgpuBindGroup);
-        renderPass.draw(3); // Fullscreen triangle evaluated with local squircle SDF
+        renderPass.draw(3);
       }
 
       renderPass.end();
       this.webgpuCtx.device.queue.submit([commandEncoder.finish()]);
     } else if (this.backend === 'webgl2' && this.webgl2Renderer) {
       for (const elem of elements) {
+        const x = Math.max(0, Math.round(elem.bounds.left * this.dpr));
+        const y = Math.max(0, Math.round(elem.bounds.top * this.dpr));
+        const w = Math.max(1, Math.min(this.canvas.width - x, Math.round(elem.bounds.width * this.dpr)));
+        const h = Math.max(1, Math.min(this.canvas.height - y, Math.round(elem.bounds.height * this.dpr)));
+        if (w <= 1 || h <= 1) continue;
+
         const tracker = this.pointerTrackers.get(elem.id);
         const pState = tracker?.state || { x: elem.bounds.width * 0.5, y: elem.bounds.height * 0.5, pressure: 0, waveEnergy: 0, isHovering: false };
 
         this.webgl2Renderer.renderElement(
-          this.canvas.width,
+          { x, y, width: w, height: h },
           this.canvas.height,
           elem.preset,
           elem.material,

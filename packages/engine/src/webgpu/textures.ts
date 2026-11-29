@@ -16,6 +16,8 @@ export function createTexturePackage(
 ): TexturePackage {
   const w = Math.max(1, width);
   const h = Math.max(1, height);
+  const halfW = Math.max(1, Math.floor(w / 2));
+  const halfH = Math.max(1, Math.floor(h / 2));
 
   const backdropTexture = device.createTexture({
     label: 'BackdropTexture',
@@ -29,7 +31,7 @@ export function createTexturePackage(
 
   const blurredBackdropTexture = device.createTexture({
     label: 'BlurredBackdropTexture',
-    size: [Math.max(1, Math.floor(w / 2)), Math.max(1, Math.floor(h / 2))],
+    size: [halfW, halfH],
     format: 'rgba8unorm',
     usage:
       GPUTextureUsage.TEXTURE_BINDING |
@@ -65,6 +67,43 @@ export function createTexturePackage(
     neutralWave,
     { bytesPerRow: 128 * 4 },
     [128, 128]
+  );
+
+  // Initialize backdrop textures with luminous gradient so refraction never samples black
+  const backdropData = new Uint8Array(w * h * 4);
+  for (let y = 0; y < h; y++) {
+    const v = y / h;
+    for (let x = 0; x < w; x++) {
+      const u = x / w;
+      const idx = (y * w + x) * 4;
+      backdropData[idx + 0] = Math.round(235 + 18 * Math.sin(u * 3.1415));
+      backdropData[idx + 1] = Math.round(242 + 12 * Math.cos(v * 3.1415));
+      backdropData[idx + 2] = Math.round(252 + 3 * Math.sin((u + v) * 3.1415));
+      backdropData[idx + 3] = 255;
+    }
+  }
+  device.queue.writeTexture(
+    { texture: backdropTexture },
+    backdropData,
+    { bytesPerRow: w * 4 },
+    [w, h]
+  );
+
+  const blurredData = new Uint8Array(halfW * halfH * 4);
+  for (let y = 0; y < halfH; y++) {
+    for (let x = 0; x < halfW; x++) {
+      const idx = (y * halfW + x) * 4;
+      blurredData[idx + 0] = 240;
+      blurredData[idx + 1] = 245;
+      blurredData[idx + 2] = 255;
+      blurredData[idx + 3] = 255;
+    }
+  }
+  device.queue.writeTexture(
+    { texture: blurredBackdropTexture },
+    blurredData,
+    { bytesPerRow: halfW * 4 },
+    [halfW, halfH]
   );
 
   return {

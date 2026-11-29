@@ -6,7 +6,13 @@
   --text-primary: #1d1d1f;
   --text-secondary: #6e6e73;
   --accent-color: #0071e3;
-  --border-subtle: rgba(255, 255, 255, 0.45);
+  --border-subtle: rgba(255, 255, 255, 0.60);
+  --glass-bg-light: rgba(255, 255, 255, 0.28);
+  --glass-bg-dark: rgba(20, 20, 24, 0.32);
+  --glass-border-light: rgba(255, 255, 255, 0.55);
+  --glass-border-dark: rgba(255, 255, 255, 0.14);
+  --glass-shadow-light: 0 8px 32px rgba(0, 0, 0, 0.12), 0 2px 8px rgba(0, 0, 0, 0.06);
+  --glass-shadow-dark: 0 8px 32px rgba(0, 0, 0, 0.45), 0 2px 8px rgba(0, 0, 0, 0.30);
 }
 
 body.dark-theme {
@@ -33,7 +39,7 @@ body {
   transition: background 0.35s ease, color 0.35s ease;
 }
 
-/* Background Scene with Optical Mesh and Typography */
+/* ─── Background Scene ──────────────────────────────────────────── */
 .background-canvas {
   position: fixed;
   inset: 0;
@@ -42,6 +48,7 @@ body {
   pointer-events: none;
 }
 
+/* Animated gradient orbs */
 .mesh-orb {
   position: absolute;
   border-radius: 50%;
@@ -125,7 +132,7 @@ body.dark-theme .optical-grid {
   font-weight: 700;
   letter-spacing: -0.035em;
   line-height: 1.05;
-  opacity: 0.85;
+  opacity: 0.80;
 }
 
 .hero-subtext {
@@ -135,7 +142,9 @@ body.dark-theme .optical-grid {
   letter-spacing: -0.01em;
 }
 
-/* Glass Viewport Canvas */
+/* ─── Glass Viewport Canvas ─────────────────────────────────────── */
+/* The GPU canvas sits between the background (z:0) and the UI overlay (z:10).
+   It is transparent everywhere except where glass elements are drawn. */
 .glass-viewport {
   position: fixed;
   inset: 0;
@@ -143,9 +152,11 @@ body.dark-theme .optical-grid {
   height: 100vh;
   z-index: 5;
   pointer-events: none;
+  /* Transparent canvas composites over the background correctly */
+  background: transparent;
 }
 
-/* UI Overlay & Components */
+/* ─── UI Overlay ────────────────────────────────────────────────── */
 .ui-overlay {
   position: relative;
   z-index: 10;
@@ -156,14 +167,58 @@ body.dark-theme .optical-grid {
   gap: 2rem;
 }
 
-/* Base Glass Element Style (Provides shape & content container) */
+/* ─── Base Glass Element ────────────────────────────────────────── */
+/* Each glass element has a CSS base layer providing:
+   - backdrop-filter blur (the see-through frosted look)
+   - semi-transparent fill
+   - border with specular highlight at top
+   - box shadow depth
+   The WebGPU canvas layer on top adds optical physics (refraction, dispersion,
+   GGX specular, rim caustics) for browsers that support it. */
 .glass-element {
   position: relative;
   box-sizing: border-box;
-  /* Visual styling is provided by the GPU engine or CSS fallback */
+  /* CSS glass base — visible even before GPU init */
+  background: var(--glass-bg-light);
+  backdrop-filter: blur(24px) saturate(180%);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  border: 1px solid var(--glass-border-light);
+  box-shadow: var(--glass-shadow-light);
+  transition: box-shadow 0.2s ease;
 }
 
-/* Floating Navbar */
+body.dark-theme .glass-element {
+  background: var(--glass-bg-dark);
+  border-color: var(--glass-border-dark);
+  box-shadow: var(--glass-shadow-dark);
+}
+
+/* Specular top-edge highlight (the classic liquid glass rim) */
+.glass-element::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.55) 0%,
+    rgba(255, 255, 255, 0.08) 40%,
+    transparent 100%
+  );
+  pointer-events: none;
+  z-index: 0;
+}
+
+body.dark-theme .glass-element::before {
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.22) 0%,
+    rgba(255, 255, 255, 0.04) 40%,
+    transparent 100%
+  );
+}
+
+/* ─── Floating Navbar ───────────────────────────────────────────── */
 .glass-navbar {
   width: 100%;
   max-width: 1100px;
@@ -182,6 +237,8 @@ body.dark-theme .optical-grid {
   gap: 0.75rem;
   font-weight: 600;
   font-size: 1.1rem;
+  position: relative;
+  z-index: 1;
 }
 
 .brand-glyph {
@@ -195,6 +252,8 @@ body.dark-theme .optical-grid {
 .nav-links {
   display: flex;
   gap: 1.5rem;
+  position: relative;
+  z-index: 1;
 }
 
 .nav-item {
@@ -207,6 +266,11 @@ body.dark-theme .optical-grid {
 
 .nav-item:hover, .nav-item.active {
   color: var(--text-primary);
+}
+
+.nav-actions {
+  position: relative;
+  z-index: 1;
 }
 
 .glass-btn-icon {
@@ -223,7 +287,7 @@ body.dark-theme .optical-grid {
   color: var(--text-primary);
 }
 
-/* Workspace Grid */
+/* ─── Workspace Grid ────────────────────────────────────────────── */
 .workspace-grid {
   display: grid;
   grid-template-columns: 320px 1fr;
@@ -234,13 +298,18 @@ body.dark-theme .optical-grid {
   align-items: start;
 }
 
-/* Sidebar */
+/* ─── Sidebar ───────────────────────────────────────────────────── */
 .glass-sidebar {
   border-radius: 28px;
   padding: 1.75rem;
   display: flex;
   flex-direction: column;
   gap: 1.25rem;
+}
+
+.glass-sidebar > * {
+  position: relative;
+  z-index: 1;
 }
 
 .sidebar-header {
@@ -286,8 +355,8 @@ body.dark-theme .optical-grid {
 .control-group select {
   padding: 0.6rem 0.8rem;
   border-radius: 10px;
-  border: 1px solid rgba(0, 0, 0, 0.1);
-  background: rgba(255, 255, 255, 0.6);
+  border: 1px solid rgba(0, 0, 0, 0.10);
+  background: rgba(255, 255, 255, 0.55);
   color: var(--text-primary);
   font-family: inherit;
   font-size: 0.9rem;
@@ -296,7 +365,12 @@ body.dark-theme .optical-grid {
 
 body.dark-theme .control-group select {
   border: 1px solid rgba(255, 255, 255, 0.15);
-  background: rgba(30, 30, 32, 0.6);
+  background: rgba(30, 30, 32, 0.55);
+  color: var(--text-primary);
+}
+
+input[type="range"] {
+  accent-color: var(--accent-color);
 }
 
 .toggle-group {
@@ -309,7 +383,7 @@ body.dark-theme .control-group select {
 }
 
 body.dark-theme .toggle-group {
-  border-top: 1px solid rgba(255, 255, 255, 0.1);
+  border-top: 1px solid rgba(255, 255, 255, 0.10);
 }
 
 .toggle-label {
@@ -321,7 +395,7 @@ body.dark-theme .toggle-group {
   cursor: pointer;
 }
 
-/* Center Content */
+/* ─── Center Content ────────────────────────────────────────────── */
 .main-content {
   display: flex;
   flex-direction: column;
@@ -331,6 +405,11 @@ body.dark-theme .toggle-group {
 .glass-hero-card {
   border-radius: 32px;
   padding: 3rem 2.5rem;
+}
+
+.glass-hero-card > * {
+  position: relative;
+  z-index: 1;
 }
 
 .card-eyebrow {
@@ -374,19 +453,26 @@ body.dark-theme .toggle-group {
   color: var(--text-primary);
   background: transparent;
   transition: transform 0.15s ease;
+  position: relative;
+  z-index: 1;
 }
 
 .glass-action-btn:active {
   transform: scale(0.98);
 }
 
-/* Diagnostics Panel */
+/* ─── Diagnostics Panel ─────────────────────────────────────────── */
 .diagnostics-panel {
   border-radius: 20px;
   padding: 1.25rem 2rem;
   display: flex;
   justify-content: space-around;
   align-items: center;
+}
+
+.diagnostics-panel > * {
+  position: relative;
+  z-index: 1;
 }
 
 .diag-stat {
@@ -408,12 +494,31 @@ body.dark-theme .toggle-group {
   font-weight: 700;
 }
 
-/* Mobile responsive */
+/* ─── Reduced Motion ────────────────────────────────────────────── */
+@media (prefers-reduced-motion: reduce) {
+  .mesh-orb {
+    animation: none;
+  }
+  .glass-element {
+    transition: none;
+  }
+}
+
+/* ─── Mobile Responsive ─────────────────────────────────────────── */
 @media (max-width: 860px) {
   .workspace-grid {
     grid-template-columns: 1fr;
   }
   .nav-links {
     display: none;
+  }
+  .ui-overlay {
+    padding: 1rem 1rem;
+  }
+  .glass-hero-card {
+    padding: 2rem 1.5rem;
+  }
+  .card-inner h3 {
+    font-size: 1.75rem;
   }
 }
