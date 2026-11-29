@@ -10,6 +10,10 @@ export default defineConfig({
       '@liquid-glass/engine': resolve(__dirname, '../engine/src/index.ts'),
     },
   },
+  build: {
+    outDir: resolve(__dirname, '../../dist'),
+    emptyOutDir: true,
+  },
   server: {
     port: 5173,
     host: true,
