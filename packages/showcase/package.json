@@ -9,7 +9,7 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "@liquid-glass/engine": "file:../engine"
+    "@liquid-glass/engine": "*"
   },
   "devDependencies": {
     "vite": "^5.1.4",
