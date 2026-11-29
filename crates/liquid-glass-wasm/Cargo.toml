@@ -1,0 +1,25 @@
+[package]
+name = "liquid-glass-wasm"
+version = "0.1.0"
+edition = "2021"
+authors = ["Liquid Glass Architecture Team"]
+description = "WebAssembly bindings and browser lifecycle bridge for the Native Web Liquid Glass Engine"
+license = "MIT OR Apache-2.0"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+liquid-glass-core = { path = "../liquid-glass-core", features = ["serde"] }
+liquid-glass-gpu = { path = "../liquid-glass-gpu" }
+wasm-bindgen = "0.2"
+js-sys = "0.3"
+serde = { version = "1.0", features = ["derive"] }
+serde-wasm-bindgen = "0.6"
+web-sys = { version = "0.3", features = [
+    "console",
+    "Window",
+    "Document",
+    "HtmlCanvasElement",
+    "Performance",
+] }

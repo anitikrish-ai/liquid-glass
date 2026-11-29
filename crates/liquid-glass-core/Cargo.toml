@@ -1,0 +1,18 @@
+[package]
+name = "liquid-glass-core"
+version = "0.1.0"
+edition = "2021"
+authors = ["Liquid Glass Architecture Team"]
+description = "Core optical physics, signed distance fields, material descriptors, and fluid wave math for the Native Web Liquid Glass Engine"
+license = "MIT OR Apache-2.0"
+
+[dependencies]
+serde = { version = "1.0", features = ["derive"], optional = true }
+bytemuck = { version = "1.14", features = ["derive"] }
+
+[features]
+default = []
+serde = ["dep:serde"]
+
+[dev-dependencies]
+approx = "0.5"

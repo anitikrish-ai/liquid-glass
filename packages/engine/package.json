@@ -1,0 +1,32 @@
+{
+  "name": "@liquid-glass/engine",
+  "version": "1.0.0",
+  "description": "Production-grade Native Web Liquid Glass Engine with WebGPU, WGSL, WebGL2, and CSS fallbacks",
+  "type": "module",
+  "main": "dist/index.js",
+  "module": "dist/index.mjs",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "import": "./dist/index.mjs",
+      "require": "./dist/index.js",
+      "types": "./dist/index.d.ts"
+    }
+  },
+  "scripts": {
+    "build": "tsc",
+    "test": "node --test"
+  },
+  "keywords": [
+    "webgpu",
+    "wgsl",
+    "liquid-glass",
+    "refraction",
+    "optics",
+    "wasm",
+    "webassembly",
+    "rust"
+  ],
+  "author": "Liquid Glass Team",
+  "license": "MIT"
+}

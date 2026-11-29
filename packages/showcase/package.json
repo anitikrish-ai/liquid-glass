@@ -1,0 +1,18 @@
+{
+  "name": "@liquid-glass/showcase",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "@liquid-glass/engine": "file:../engine"
+  },
+  "devDependencies": {
+    "vite": "^5.1.4",
+    "typescript": "^5.3.3"
+  }
+}

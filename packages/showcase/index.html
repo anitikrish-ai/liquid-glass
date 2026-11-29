@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Native Web Liquid Glass Engine</title>
+  <link rel="stylesheet" href="./style.css" />
+</head>
+<body class="light-theme">
+  <!-- Dynamic background canvas for backdrop sampling -->
+  <div class="background-canvas" id="backdrop-art">
+    <div class="mesh-orb orb-1"></div>
+    <div class="mesh-orb orb-2"></div>
+    <div class="mesh-orb orb-3"></div>
+    <div class="backdrop-content">
+      <div class="optical-grid"></div>
+      <div class="test-typography">
+        <h1 class="hero-text">Native Liquid Glass</h1>
+        <p class="hero-subtext">True Physical Refraction · Cauchy Dispersion · Squircle Curvature</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- Primary WebGPU / WebGL2 rendering surface -->
+  <canvas id="glass-viewport" class="glass-viewport"></canvas>
+
+  <!-- Interactive DOM Glass UI Overlay -->
+  <main class="ui-overlay">
+    <!-- Floating Navigation Bar -->
+    <header class="glass-element glass-navbar" id="demo-navbar" data-preset="navbar">
+      <div class="nav-brand">
+        <span class="brand-glyph"></span>
+        <span class="brand-title">LiquidGlass</span>
+      </div>
+      <nav class="nav-links">
+        <a href="#overview" class="nav-item active">Engine</a>
+        <a href="#presets" class="nav-item">Presets</a>
+        <a href="#optics" class="nav-item">Optics</a>
+        <a href="#benchmarks" class="nav-item">Performance</a>
+      </nav>
+      <div class="nav-actions">
+        <button id="theme-toggle" class="glass-element glass-btn-icon" data-preset="button" title="Toggle Light/Dark Appearance">
+          <span id="theme-icon">◐</span>
+        </button>
+      </div>
+    </header>
+
+    <div class="workspace-grid">
+      <!-- Sidebar Control Panel -->
+      <aside class="glass-element glass-sidebar" id="demo-sidebar" data-preset="sidebar">
+        <div class="sidebar-header">
+          <h2>Material Lab</h2>
+          <span class="badge" id="backend-badge">WebGPU</span>
+        </div>
+
+        <div class="control-group">
+          <label for="preset-select">Material Preset</label>
+          <select id="preset-select">
+            <option value="button">Ultra-Clear Button</option>
+            <option value="panel" selected>Frosted Panel</option>
+            <option value="navbar">Floating Navbar</option>
+            <option value="toolbar">Toolbar</option>
+            <option value="sidebar">Thick Acrylic Sidebar</option>
+            <option value="dialog">Dialog Sheet</option>
+            <option value="liquid_lens">Liquid Lens (High Ripple)</option>
+          </select>
+        </div>
+
+        <div class="control-group">
+          <label>Refractive Index (n): <span id="val-refraction">1.52</span></label>
+          <input type="range" id="param-refraction" min="1.0" max="2.0" step="0.01" value="1.52" />
+        </div>
+
+        <div class="control-group">
+          <label>Cauchy Dispersion: <span id="val-dispersion">0.018</span></label>
+          <input type="range" id="param-dispersion" min="0.00" max="0.05" step="0.002" value="0.018" />
+        </div>
+
+        <div class="control-group">
+          <label>Roughness (Frosted): <span id="val-roughness">0.12</span></label>
+          <input type="range" id="param-roughness" min="0.00" max="1.00" step="0.02" value="0.12" />
+        </div>
+
+        <div class="control-group">
+          <label>Physical Thickness: <span id="val-thickness">20</span>px</label>
+          <input type="range" id="param-thickness" min="4" max="60" step="2" value="20" />
+        </div>
+
+        <div class="control-group">
+          <label>Squircle Power: <span id="val-curvature">4.0</span></label>
+          <input type="range" id="param-curvature" min="2.0" max="6.0" step="0.2" value="4.0" />
+        </div>
+
+        <div class="control-group">
+          <label>Bevel Chamfer Width: <span id="val-bevel">14</span>px</label>
+          <input type="range" id="param-bevel" min="2" max="32" step="1" value="14" />
+        </div>
+
+        <div class="toggle-group">
+          <label class="toggle-label">
+            <input type="checkbox" id="param-contrast" />
+            <span>High Contrast Mode</span>
+          </label>
+          <label class="toggle-label">
+            <input type="checkbox" id="param-reduced-motion" />
+            <span>Reduced Motion</span>
+          </label>
+        </div>
+      </aside>
+
+      <!-- Center Showcase Content -->
+      <section class="main-content">
+        <!-- Floating Interactive Panel -->
+        <article class="glass-element glass-hero-card" id="demo-hero-panel" data-preset="panel">
+          <div class="card-inner">
+            <div class="card-eyebrow">Optical Hardware Acceleration</div>
+            <h3>Continuous Curvature Lens & Refractive Dispersion</h3>
+            <p>
+              Light rays are refracted via 3D vector Snell's Law across curved glass geometry.
+              Wavelength dispersion separates Red, Green, and Blue spectra along the bevel perimeter,
+              illuminating microfacet specular glints in real time.
+            </p>
+
+            <div class="card-actions">
+              <button class="glass-element glass-action-btn" id="demo-btn-primary" data-preset="button">
+                Fluid Ripple Interaction
+              </button>
+              <button class="glass-element glass-action-btn secondary" id="demo-btn-secondary" data-preset="button">
+                Clear Lens
+              </button>
+            </div>
+          </div>
+        </article>
+
+        <!-- Live Diagnostics HUD -->
+        <div class="glass-element diagnostics-panel" id="demo-diagnostics" data-preset="toolbar">
+          <div class="diag-stat">
+            <span class="diag-label">Engine Pipeline</span>
+            <span class="diag-val" id="diag-backend">WebGPU</span>
+          </div>
+          <div class="diag-stat">
+            <span class="diag-label">Frame Rate</span>
+            <span class="diag-val" id="diag-fps">60 FPS</span>
+          </div>
+          <div class="diag-stat">
+            <span class="diag-label">Scheduler Status</span>
+            <span class="diag-val" id="diag-status">Active</span>
+          </div>
+          <div class="diag-stat">
+            <span class="diag-label">Active Elements</span>
+            <span class="diag-val" id="diag-elements">6 Synced</span>
+          </div>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <script type="module" src="./src/main.ts"></script>
+</body>
+</html>

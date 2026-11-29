@@ -1,0 +1,12 @@
+[package]
+name = "liquid-glass-gpu"
+version = "0.1.0"
+edition = "2021"
+authors = ["Liquid Glass Architecture Team"]
+description = "WebGPU pipeline definitions, WGSL shader orchestration, and texture managers"
+license = "MIT OR Apache-2.0"
+
+[dependencies]
+liquid-glass-core = { path = "../liquid-glass-core" }
+bytemuck = { version = "1.14", features = ["derive"] }
+wgpu = { version = "0.19", default-features = false, features = ["webgpu", "wgsl"] }
