@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 # Native Web Liquid Glass Engine
 
 A browser-native, production-grade **Liquid Glass Rendering Engine** built from scratch using **Rust**, **WebAssembly**, **WGSL**, and **WebGPU**, with hardware-accelerated **WebGL2** and **CSS** fallbacks.
@@ -66,3 +67,6 @@ cd packages/showcase && npm install && npm run dev
 ## License
 
 MIT OR Apache-2.0
+=======
+# liquid-glass
+>>>>>>> 441f6abbb3285bdfd93de3209f8bc00161a310b6
